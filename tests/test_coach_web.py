@@ -44,11 +44,11 @@ class CoachWebTests(unittest.TestCase):
         self.temporary_directory.cleanup()
 
     def test_serves_chat_page(self) -> None:
-        with urllib.request.urlopen(f"{self.base_url}/") as response:
+        with urllib.request.urlopen(f"{self.base_url}/coach") as response:
             body = response.read().decode("utf-8")
 
         self.assertEqual(200, response.status)
-        self.assertIn("TrainingOS Local Coach", body)
+        self.assertIn("TrainingOS · Training block", body)
         self.assertIn("/api/coach", body)
 
     def test_serves_embedded_chat_page(self) -> None:

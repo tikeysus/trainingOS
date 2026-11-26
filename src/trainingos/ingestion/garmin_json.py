@@ -118,10 +118,16 @@ class GarminJsonHealthAdapter:
         self._payloads = tuple(payloads)
 
     def fetch(self, cursor: str | None, limit: int) -> SyncPage[GarminJsonPayload]:
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        previous = 0 if cursor is None else int(cursor)
         records = tuple(
             SyncRecord(
                 external_id=_checksum_external_id(payload.content),
-                cursor_after=str(index),
+                # Full account exports are snapshots and can gain files before an old
+                # numeric offset. Replaying candidates lets content-hash deduplication
+                # discover new snapshots without regressing the source checkpoint.
+                cursor_after=str(max(previous, index)),
                 payload=payload,
             )
             for index, payload in enumerate(self._payloads, start=1)

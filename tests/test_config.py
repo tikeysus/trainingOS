@@ -110,6 +110,12 @@ class AppConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, ANTHROPIC_API_KEY_ENV):
             AppConfig.from_env({ANTHROPIC_API_KEY_ENV: "  "})
 
+    def test_local_data_tools_can_load_config_without_anthropic_key(self) -> None:
+        config = AppConfig.from_env({}, require_anthropic=False)
+
+        self.assertIsNone(config.anthropic_api_key)
+        self.assertEqual("UTC", config.local_timezone)
+
     def test_anthropic_provider_uses_default_model(self) -> None:
         config = AppConfig.from_env(_API_KEY_ENV)
 

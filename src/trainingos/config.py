@@ -43,7 +43,12 @@ class AppConfig:
     coach_token: str | None = None
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> AppConfig:
+    def from_env(
+        cls,
+        env: Mapping[str, str] | None = None,
+        *,
+        require_anthropic: bool = True,
+    ) -> AppConfig:
         values = environ if env is None else env
         configured_path = values.get(DATABASE_PATH_ENV)
         if configured_path:
@@ -64,11 +69,11 @@ class AppConfig:
         local_timezone = values.get(LOCAL_TIMEZONE_ENV, "UTC")
         _validate_timezone(local_timezone)
         raw_key = values.get(ANTHROPIC_API_KEY_ENV, "").strip()
-        if not raw_key:
+        if require_anthropic and not raw_key:
             raise ValueError(
                 f"{ANTHROPIC_API_KEY_ENV} is required"
             )
-        anthropic_api_key = raw_key
+        anthropic_api_key = raw_key or None
         anthropic_chat_model = _configured_text(
             values,
             ANTHROPIC_CHAT_MODEL_ENV,

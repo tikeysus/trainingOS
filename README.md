@@ -52,7 +52,7 @@ Refresh derived metrics and coach retrieval documents after imports with:
 PYTHONPATH=src python3 -m trainingos.refresh
 ```
 
-Run the local coach chat UI with:
+Run the local dashboard and coach UI with:
 
 ```sh
 PYTHONPATH=src python3 -m trainingos.coach_web
@@ -64,7 +64,9 @@ Check coach database/provider status with:
 curl http://localhost:8765/api/health
 ```
 
-Access the coach UI at `http://localhost:8765`.
+The training-block and recovery dashboard is at `http://localhost:8765`.
+The full coach and notes page is at `http://localhost:8765/coach`. The dashboard
+works without an Anthropic key; coach answers require one.
 
 Import local FIT files, directories, or Garmin export zips with:
 
@@ -74,6 +76,33 @@ PYTHONPATH=src python3 -m trainingos.ingestion.fit_import /path/to/file-dir-or-e
 
 Successful manual FIT imports refresh derived metrics and retrieval documents
 for the same configured database.
+
+Import a Garmin account export into an isolated preview database with:
+
+```sh
+PYTHONPATH=src python3 -m trainingos.ingestion.garmin_export_import /path/to/garmin-export.zip
+```
+
+The default preview database is
+`~/.local/share/trainingos/previews/garmin-export.sqlite3`; retained raw files
+go to the sibling `garmin-export-raw` directory. The command imports FIT
+activities and recognized Garmin sleep/daily wellness JSON, then refreshes
+metrics and local retrieval documents. It refuses to target the configured
+production database. Override the preview paths and timezone with
+`--database`, `--raw-data-dir`, and `--timezone`. The import timezone defaults
+to `TRAININGOS_LOCAL_TIMEZONE`, or `America/Toronto` when that setting is absent.
+
+Run the dashboard against that preview database with:
+
+```sh
+PYTHONPATH=src python3 -m trainingos.coach_web \
+  --database "$HOME/.local/share/trainingos/previews/garmin-export.sqlite3"
+```
+
+Dashboard charts use local SQLite data only. Hover to inspect a point, drag to
+pan, use the mouse wheel to zoom, and Shift+wheel to pan horizontally. Garmin
+file types without an importer are not normalized; inspect the export report
+and archive contents before deciding whether to add support for them.
 
 ## Daily Garmin Sync
 
