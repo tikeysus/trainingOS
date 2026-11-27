@@ -118,8 +118,9 @@ def create_server(
                 self._send_json(HTTPStatus.OK, notes)  # type: ignore[arg-type]
                 return
             if parsed.path == "/coach":
-                embedded = parse_qs(parsed.query).get("embed") == ["1"]
-                self._send_html(_chat_page(embedded=embedded))
+                self.send_response(HTTPStatus.FOUND)
+                self.send_header("Location", "/#coach")
+                self.end_headers()
                 return
             if parsed.path not in {"/", "/index.html"}:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
