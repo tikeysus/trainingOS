@@ -24,6 +24,22 @@ from trainingos.providers import ChatProvider, AnthropicChatProvider, AnthropicH
 from trainingos.storage import connect_database
 
 MAX_REQUEST_BYTES = 65536
+COACH_CONTEXT_OPTIONS = {
+    "activity": {"run", "strength", "swim", "flexibility", "other"},
+    "workout": {"strength", "flexibility"},
+    "week": set(),
+    "training_block": set(),
+    "race": {"run"},
+    "note": {"illness", "injury", "travel", "stress", "general note"},
+}
+COACH_DETAIL_OPTIONS = {
+    "activity": {"heart_rate", "pace", "elevation"},
+    "workout": {"heart_rate", "pace"},
+    "week": {"recovery"},
+    "training_block": {"recovery"},
+    "race": {"heart_rate", "pace", "elevation"},
+    "note": {"recovery"},
+}
 
 
 def create_server(
@@ -206,6 +222,41 @@ def create_server(
             try:
                 payload = self._read_json()
                 question = _required_text(payload.get("question"), "question")
+                context = payload.get("context")
+                if not isinstance(context, dict):
+                    raise ValueError("context must include selected evidence categories")
+                categories = context.get("categories")
+                if not isinstance(categories, dict) or not categories:
+                    raise ValueError("select at least one evidence category")
+                for category, selected in categories.items():
+                    if category not in COACH_CONTEXT_OPTIONS or not isinstance(selected, list):
+                        raise ValueError("unsupported evidence category selection")
+                    if not all(isinstance(value, str) for value in selected):
+                        raise ValueError("evidence types must be strings")
+                    invalid = set(selected) - COACH_CONTEXT_OPTIONS[category]
+                    if invalid:
+                        raise ValueError(
+                            f"You can't select {', '.join(sorted(invalid))} for {category.replace('_', ' ')}."
+                        )
+                if context.get("time_range", "") not in {
+                    "", "last_4_weeks", "last_12_weeks", "this_block", "all_time"
+                }:
+                    raise ValueError("unsupported time range")
+                details = context.get("details", {})
+                if not isinstance(details, dict):
+                    raise ValueError("details must be grouped by evidence category")
+                for category, selected in details.items():
+                    if category not in COACH_DETAIL_OPTIONS or not isinstance(selected, list):
+                        raise ValueError("unsupported evidence detail selection")
+                    if not all(isinstance(value, str) for value in selected):
+                        raise ValueError("evidence details must be strings")
+                    if category not in categories:
+                        raise ValueError(f"You can't select details for {category.replace('_', ' ')} until that category is selected.")
+                    invalid = set(selected) - COACH_DETAIL_OPTIONS[category]
+                    if invalid:
+                        raise ValueError(
+                            f"You can't select {', '.join(sorted(invalid))} for {category.replace('_', ' ')}."
+                        )
                 evidence_limit = _optional_evidence_limit(payload.get("evidence_limit"))
                 token_budget = _optional_token_budget(payload.get("token_budget"))
             except ValueError as error:
@@ -225,7 +276,7 @@ def create_server(
                         evidence_limit=evidence_limit or DEFAULT_EVIDENCE_LIMIT,
                         token_budget=token_budget,
                     )
-                    answer = service.answer(question)
+                    answer = service.answer(question, context=context)
             except Exception:
                 self._send_json(
                     HTTPStatus.INTERNAL_SERVER_ERROR,

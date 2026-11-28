@@ -6,6 +6,7 @@ import sqlite3
 import json
 import re
 from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 
 from trainingos.providers import (
     ChatMessage,
@@ -66,6 +67,60 @@ class CoachAnswer:
     provider_metadata: ProviderMetadata | None = None
 
 
+def _matches_context(
+    result: RetrievalResult, context: dict[str, object], connection: sqlite3.Connection
+) -> bool:
+    document = result.document
+    categories = context.get("categories", {})
+    selected_types = categories.get(document.document_type, []) if isinstance(categories, dict) else []
+    if selected_types:
+        metadata = document.metadata
+        subtype = {
+            "activity": metadata.get("activity_type"),
+            "workout": metadata.get("workout_type"),
+            "race": "run",
+            "note": metadata.get("note_kind"),
+        }.get(document.document_type)
+        if subtype == "general":
+            subtype = "general note"
+        if subtype not in selected_types:
+            return False
+    time_range = context.get("time_range", "")
+    if time_range in {"last_4_weeks", "last_12_weeks", "this_block"}:
+        start_value = (
+            document.metadata.get("started_at")
+            or document.metadata.get("occurred_at")
+            or document.metadata.get("week_start_date")
+            or document.metadata.get("start_date")
+        )
+        if not isinstance(start_value, str):
+            return False
+        try:
+            record_date = datetime.fromisoformat(start_value.replace("Z", "+00:00")).date()
+        except ValueError:
+            try:
+                record_date = date.fromisoformat(start_value[:10])
+            except ValueError:
+                return False
+        today = datetime.now(UTC).date()
+        if time_range == "last_4_weeks" and record_date < today - timedelta(days=28):
+            return False
+        if time_range == "last_12_weeks" and record_date < today - timedelta(days=84):
+            return False
+        if time_range == "this_block":
+            block = connection.execute(
+                """SELECT start_date, COALESCE(race_date, substr(ended_at, 1, 10)) AS end_date
+                   FROM training_blocks ORDER BY start_date DESC LIMIT 1"""
+            ).fetchone()
+            if block is None:
+                return False
+            start_date = date.fromisoformat(block["start_date"])
+            end_date = date.fromisoformat(block["end_date"]) if block["end_date"] else today
+            if not start_date <= record_date <= end_date:
+                return False
+    return True
+
+
 class CoachService:
     """Answer coaching questions from local retrieval evidence only."""
 
@@ -86,7 +141,7 @@ class CoachService:
         self.evidence_limit = evidence_limit
         self.token_budget = token_budget
 
-    def answer(self, question: str) -> CoachAnswer:
+    def answer(self, question: str, context: dict[str, object] | None = None) -> CoachAnswer:
         _require_text(question, "question")
         if _asks_for_live_or_web_evidence(question):
             return CoachAnswer(
@@ -99,7 +154,7 @@ class CoachService:
                 evidence_counts={},
                 caveats=("web research is outside the local-only coach scope",),
             )
-        selection = self._select_evidence(question)
+        selection = self._select_evidence(question, context)
         if not selection.results:
             return CoachAnswer(
                 answer=(
@@ -124,6 +179,7 @@ class CoachService:
                                 selection.results,
                                 selection.truncated,
                                 selection.omitted_document_ids,
+                                context,
                             ),
                         ),
                     ),
@@ -155,7 +211,38 @@ class CoachService:
             provider_metadata=response.metadata,
         )
 
-    def _select_evidence(self, question: str) -> "EvidenceSelection":
+    def _select_evidence(
+        self, question: str, context: dict[str, object] | None = None
+    ) -> "EvidenceSelection":
+        if context is not None:
+            categories = context.get("categories")
+            if not isinstance(categories, dict) or not categories:
+                return EvidenceSelection(results=(), truncated=False)
+            allowed_types = set(categories)
+            if not allowed_types.issubset(DOCUMENT_TYPES):
+                raise ValueError("context contains an unsupported evidence category")
+            results: list[RetrievalResult] = []
+            queries = tuple(dict.fromkeys((question, _keyword_query(question))))
+            for query in queries:
+                if not query:
+                    continue
+                matches = search_retrieval_documents(
+                    self.connection,
+                    query,
+                    document_types=tuple(sorted(allowed_types)),
+                    limit=self.evidence_limit * 5,
+                )
+                results.extend(
+                    result for result in matches
+                    if _matches_context(result, context, self.connection)
+                )
+                if results:
+                    break
+            selection = EvidenceSelection(
+                results=tuple(results[: self.evidence_limit]),
+                truncated=len(results) > self.evidence_limit,
+            )
+            return self._apply_token_budget(selection)
         queries = tuple(dict.fromkeys((question, _keyword_query(question))))
         for query in queries:
             selection = self._search_evidence(query)
@@ -256,6 +343,7 @@ def _user_prompt(
     results: tuple[RetrievalResult, ...],
     truncated: bool,
     omitted_document_ids: tuple[str, ...] = (),
+    context: dict[str, object] | None = None,
 ) -> str:
     lines = [
         f"Question: {question}",
@@ -263,6 +351,14 @@ def _user_prompt(
         "Evidence scope:",
         f"- Included {len(results)} local retrieval documents.",
     ]
+    if context is not None:
+        categories = context.get("categories", {})
+        lines.append(f"- User-selected evidence categories and types: {json.dumps(categories, sort_keys=True)}")
+        if context.get("time_range"):
+            lines.append(f"- User-selected time range: {context['time_range']}")
+        details = context.get("details", {})
+        if details:
+            lines.append(f"- User-selected evidence details to focus on: {json.dumps(details, sort_keys=True)}")
     if truncated:
         lines.append("- More matching local documents existed but were omitted by budget.")
     if omitted_document_ids:
