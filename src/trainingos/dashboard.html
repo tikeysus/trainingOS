@@ -66,7 +66,7 @@ function showPageError(error){document.querySelector(".sub").textContent=error.m
 document.querySelectorAll(".prompt").forEach(button=>button.addEventListener("click",()=>{document.getElementById("question").value=button.textContent.trim();document.getElementById("question").focus()}));
 const coachContext={categories:{},timeRange:"",details:{}};
 const coachCategories=[
- {id:"activity",label:"Activities",types:["Run","Strength","Swim","Flexibility","Other"],details:["Heart rate","Pace","Elevation"]},
+ {id:"activity",label:"Activities",types:["Run","Walk","Ride","Strength","Swim","Flexibility","Other"],details:["Heart rate","Pace","Elevation"]},
  {id:"workout",label:"Workouts",types:["Strength","Flexibility"],details:["Heart rate","Pace"]},
  {id:"week",label:"Weekly summaries",types:[],details:["Recovery"]},
  {id:"training_block",label:"Training blocks",types:[],details:["Recovery"]},
@@ -80,7 +80,7 @@ function updateCoachContext(){
  for(const category of coachCategories){
   const card=document.createElement("div");card.style.cssText="border:1px solid #293840;border-radius:7px;padding:7px 8px";
   const row=document.createElement("div");row.style.cssText="display:flex;gap:5px;flex-wrap:wrap;align-items:center";
-  const categoryButton=contextButton(category.label,!!coachContext.categories[category.id],()=>{if(coachContext.categories[category.id]){delete coachContext.categories[category.id];delete coachContext.details[category.id]}else coachContext.categories[category.id]=[];coachError.style.display="none";updateCoachContext()});row.append(categoryButton);
+  const categoryButton=contextButton(category.label,!!coachContext.categories[category.id],()=>{if(coachContext.categories[category.id]){delete coachContext.categories[category.id];delete coachContext.details[category.id]}else coachContext.categories[category.id]=category.types.map(value=>value.toLowerCase());coachError.style.display="none";updateCoachContext()});row.append(categoryButton);
   if(coachContext.categories[category.id]){
    for(const subtype of category.types){const values=coachContext.categories[category.id],on=values.includes(subtype.toLowerCase());row.append(contextButton(subtype,on,()=>{const list=coachContext.categories[category.id],value=subtype.toLowerCase();coachContext.categories[category.id]=list.includes(value)?list.filter(item=>item!==value):[...list,value];coachError.style.display="none";updateCoachContext()}))}
    for(const detail of category.details){const values=coachContext.details[category.id]||[],key=detail.toLowerCase().replaceAll(" ","_");row.append(contextButton("+ "+detail,values.includes(key),()=>{const list=coachContext.details[category.id]||[];coachContext.details[category.id]=list.includes(key)?list.filter(item=>item!==key):[...list,key];updateCoachContext()}))}

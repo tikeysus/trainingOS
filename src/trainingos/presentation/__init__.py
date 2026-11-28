@@ -25,6 +25,12 @@ from trainingos.retrieval import (
 
 DEFAULT_EVIDENCE_LIMIT = 20
 _ANTHROPIC_CLOUD_CAVEAT = "training data was sent to Anthropic cloud for this answer"
+_CONTEXT_SUBTYPES = {
+    "activity": {"run", "walk", "ride", "strength", "swim", "flexibility", "other"},
+    "workout": {"strength", "flexibility"},
+    "race": {"run"},
+    "note": {"illness", "injury", "travel", "stress", "general note"},
+}
 QUESTION_STOPWORDS = frozenset(
     {
         "a",
@@ -73,7 +79,9 @@ def _matches_context(
     document = result.document
     categories = context.get("categories", {})
     selected_types = categories.get(document.document_type, []) if isinstance(categories, dict) else []
-    if selected_types:
+    if document.document_type in _CONTEXT_SUBTYPES:
+        if not selected_types:
+            return False
         metadata = document.metadata
         subtype = {
             "activity": metadata.get("activity_type"),
