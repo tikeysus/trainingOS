@@ -463,7 +463,8 @@ class CoachWebTokenGuardTests(unittest.TestCase):
             body = response.read().decode("utf-8")
 
         self.assertEqual(200, response.status)
-        self.assertIn("TrainingOS Local Coach", body)
+        self.assertIn("TrainingOS · Training block", body)
+        self.assertIn("/api/dashboard", body)
 
     def test_post_coach_with_correct_token_succeeds(self) -> None:
         request = urllib.request.Request(

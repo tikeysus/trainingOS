@@ -197,8 +197,8 @@ class DashboardWebTests(unittest.TestCase):
         with urllib.request.urlopen(self.base_url + "/coach") as response:
             body = response.read().decode()
         self.assertEqual(200, response.status)
-        self.assertIn("TrainingOS Local Coach", body)
-        self.assertIn("/api/coach", body)
+        self.assertIn("TrainingOS · Training block", body)
+        self.assertIn('id="coach-form"', body)
 
 
 if __name__ == "__main__":
