@@ -34,7 +34,8 @@ FIT_CONTENT_TYPE = "application/vnd.ant.fit"
 FIT_PARSER = MethodVersion("fitdecode_fit_parser", "1.0.0")
 
 MAX_ZIP_NESTING_DEPTH = 1
-MAX_ZIP_MEMBERS = 10000
+# Garmin account exports can contain thousands of FIT files in a nested backup.
+MAX_ZIP_MEMBERS = 10_000
 MAX_ZIP_MEMBER_BYTES = 500 * 1024 * 1024
 MAX_ZIP_TOTAL_BYTES = 4 * 1024 * 1024 * 1024
 
@@ -78,6 +79,100 @@ class ParsedFitActivity:
     activity: Activity
     laps: tuple[Lap, ...]
     samples: tuple[ActivitySample, ...]
+
+
+def import_fit_bytes(
+	connection: sqlite3.Connection,
+	content: bytes,
+	*,
+	raw_store: RawArtifactStore,
+	source: str,
+	external_id: str,
+	timezone: str,
+	synced_at: datetime,
+) -> SyncDisposition:
+	"""Retain and normalize a FIT file received directly from a source adapter."""
+	fit_content = extract_fit_content(content)
+	with tempfile.TemporaryDirectory() as temporary_directory:
+		fit_path = Path(temporary_directory) / "activity.fit"
+		fit_path.write_bytes(fit_content)
+		messages = read_fit_messages(fit_path)
+	if not classify_fit_file(messages).is_activity:
+		raise SyncError("fit_not_activity", "source activity file was not a FIT activity")
+
+	parsed_identity = parse_fit_messages(
+		messages,
+		raw_record_id="raw:pending",
+		source=source,
+		fallback_external_id=external_id,
+		external_id_override=external_id,
+		synced_at=synced_at,
+		timezone=timezone,
+	)
+	sync_run_id = _current_sync_run_id(connection, source)
+	raw = raw_store.retain_bytes(
+		connection,
+		sync_run_id=sync_run_id,
+		source=source,
+		external_id=external_id,
+		record_kind="activity_file",
+		content_type=FIT_CONTENT_TYPE,
+		content=fit_content,
+		source_updated_at=parsed_identity.source_updated_at,
+		ingested_at=synced_at,
+	)
+	parsed = parse_fit_messages(
+		messages,
+		raw_record_id=raw.raw_record_id,
+		source=source,
+		fallback_external_id=external_id,
+		external_id_override=external_id,
+		synced_at=synced_at,
+		timezone=timezone,
+	)
+	store = NormalizationStore(connection)
+	existing = connection.execute(
+		"SELECT record_id FROM source_references WHERE source = ? AND external_id = ?",
+		(source, external_id),
+	).fetchone()
+	store.upsert_activity(parsed.activity)
+	for lap in parsed.laps:
+		store.upsert_lap(lap)
+	for sample in parsed.samples:
+		store.upsert_sample(sample)
+	return SyncDisposition.SKIPPED if existing is not None else SyncDisposition.IMPORTED
+
+
+def extract_fit_content(content: bytes) -> bytes:
+	if not content:
+		raise SyncError("fit_file_empty", "source activity file was empty")
+	stream = io.BytesIO(content)
+	if not zipfile.is_zipfile(stream):
+		return content
+	try:
+		with zipfile.ZipFile(io.BytesIO(content)) as archive:
+			if len(archive.infolist()) > MAX_ZIP_MEMBERS:
+				raise SyncError("fit_zip_member_count_exceeded", "FIT zip archive has too many members")
+			members = [
+				member
+				for member in archive.infolist()
+				if not member.is_dir() and member.filename.lower().endswith(".fit")
+			]
+			if len(members) != 1:
+				raise SyncError(
+					"fit_archive_member_count_invalid",
+					"source activity archive must contain exactly one FIT file",
+				)
+			member = members[0]
+			if member.file_size > MAX_ZIP_MEMBER_BYTES:
+				raise SyncError("fit_zip_member_too_large", "FIT zip member is too large")
+			if member.file_size > MAX_ZIP_TOTAL_BYTES:
+				raise SyncError("fit_zip_total_size_exceeded", "FIT zip total uncompressed size exceeded")
+			return archive.read(member)
+	except SyncError:
+		raise
+	except (OSError, zipfile.BadZipFile, RuntimeError) as error:
+		raise SyncError("fit_zip_unreadable", "source activity archive could not be read") from error
 
 
 class ManualFitAdapter:
@@ -384,6 +479,7 @@ def parse_fit_messages(
     fallback_external_id: str,
     synced_at: datetime,
     timezone: str,
+    external_id_override: str | None = None,
 ) -> ParsedFitActivity:
     synced_at = _ensure_aware(synced_at, "synced_at")
     file_id = _first(messages, "file_id")
@@ -398,7 +494,7 @@ def parse_fit_messages(
     if duration is None:
         raise SyncError("fit_duration_missing", "FIT activity duration is missing")
 
-    external_id = _external_id(file_id, session, fallback_external_id)
+    external_id = external_id_override or _external_id(file_id, session, fallback_external_id)
     source_updated_at = _datetime(session, "timestamp") or start_time
     activity_id = _record_id(source, external_id, "activity")
     reference = _reference(

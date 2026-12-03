@@ -478,7 +478,7 @@ class FitIngestionTests(unittest.TestCase):
             exit_code = fit_import.main(["--timezone", "UTC", str(fit_path)])
 
         self.assertEqual(0, exit_code)
-        from_env.assert_called_once_with()
+        from_env.assert_called_once_with(require_anthropic=False)
         connect_database_mock.assert_called_once_with(database_path)
         apply_migrations_mock.assert_called_once_with(connection)
         adapter_class.assert_called_once_with([fit_path])
@@ -889,7 +889,8 @@ class ZipDiscoveryHardeningTests(unittest.TestCase):
             for i in range(1000):
                 archive.writestr(f"file_{i:04d}.dat", b"x")
 
-        ManualFitAdapter((archive_path,))
+        with patch("trainingos.ingestion.fit.MAX_ZIP_MEMBERS", 1000):
+            ManualFitAdapter((archive_path,))
 
     def test_zip_exceeding_max_member_count_raises_sync_error_without_filename(
         self,
@@ -899,11 +900,25 @@ class ZipDiscoveryHardeningTests(unittest.TestCase):
             for i in range(1001):
                 archive.writestr(f"file_{i:04d}.dat", b"x")
 
-        with self.assertRaises(SyncError) as cm:
-            ManualFitAdapter((archive_path,))
+        with patch("trainingos.ingestion.fit.MAX_ZIP_MEMBERS", 1000):
+            with self.assertRaises(SyncError) as cm:
+                ManualFitAdapter((archive_path,))
 
         self.assertEqual("fit_zip_member_count_exceeded", cm.exception.code)
         self.assertNotIn("file_", str(cm.exception))
+
+    def test_nested_zip_with_garmin_scale_member_count_is_accepted(self) -> None:
+        nested_buffer = BytesIO()
+        with zipfile.ZipFile(nested_buffer, "w") as nested:
+            for i in range(1001):
+                nested.writestr(f"record-{i:04d}.json", b"{}")
+        archive_path = self.root / "garmin-scale-nested.zip"
+        with zipfile.ZipFile(archive_path, "w") as outer:
+            outer.writestr("uploaded-files.zip", nested_buffer.getvalue())
+
+        adapter = ManualFitAdapter((archive_path,))
+        self.assertEqual(0, len(adapter.fetch(None, 100).records))
+        self.assertEqual(1001, adapter.discovery_summary.skipped_count)
 
     # --- per-member size ---
 

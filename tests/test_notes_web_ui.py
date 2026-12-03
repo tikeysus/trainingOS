@@ -74,7 +74,7 @@ class NotesWebUiTests(unittest.TestCase):
     # A. Happy Path
 
     def test_get_index_renders_notes_panel(self) -> None:
-        with urllib.request.urlopen(f"{self.base_url}/") as response:
+        with urllib.request.urlopen(f"{self.base_url}/coach") as response:
             body = response.read().decode("utf-8")
 
         self.assertEqual(200, response.status)

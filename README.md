@@ -52,7 +52,7 @@ Refresh derived metrics and coach retrieval documents after imports with:
 PYTHONPATH=src python3 -m trainingos.refresh
 ```
 
-Run the local coach chat UI with:
+Run the local dashboard and coach UI with:
 
 ```sh
 PYTHONPATH=src python3 -m trainingos.coach_web
@@ -64,7 +64,9 @@ Check coach database/provider status with:
 curl http://localhost:8765/api/health
 ```
 
-Access the coach UI at `http://localhost:8765`.
+The training-block and recovery dashboard is at `http://localhost:8765`.
+The full coach and notes page is at `http://localhost:8765/coach`. The dashboard
+works without an Anthropic key; coach answers require one.
 
 Import local FIT files, directories, or Garmin export zips with:
 
@@ -75,15 +77,47 @@ PYTHONPATH=src python3 -m trainingos.ingestion.fit_import /path/to/file-dir-or-e
 Successful manual FIT imports refresh derived metrics and retrieval documents
 for the same configured database.
 
-## Daily Garmin Sync
-
-Set credentials in your environment and run the daily sync pipeline manually:
+Import a Garmin account export into an isolated preview database with:
 
 ```sh
-export TRAININGOS_GARMIN_EMAIL=you@example.com
-export TRAININGOS_GARMIN_PASSWORD=yourpassword
+PYTHONPATH=src python3 -m trainingos.ingestion.garmin_export_import /path/to/garmin-export.zip
+```
+
+The default preview database is
+`~/.local/share/trainingos/previews/garmin-export.sqlite3`; retained raw files
+go to the sibling `garmin-export-raw` directory. The command imports FIT
+activities and recognized Garmin sleep/daily wellness JSON, then refreshes
+metrics and local retrieval documents. It refuses to target the configured
+production database. Override the preview paths and timezone with
+`--database`, `--raw-data-dir`, and `--timezone`. The import timezone defaults
+to `TRAININGOS_LOCAL_TIMEZONE`, or `America/Toronto` when that setting is absent.
+
+Run the dashboard against that preview database with:
+
+```sh
+PYTHONPATH=src python3 -m trainingos.coach_web \
+  --database "$HOME/.local/share/trainingos/previews/garmin-export.sqlite3"
+```
+
+Dashboard charts use local SQLite data only. Hover to inspect a point, drag to
+pan, use the mouse wheel to zoom, and Shift+wheel to pan horizontally. Garmin
+file types without an importer are not normalized; inspect the export report
+and archive contents before deciding whether to add support for them.
+
+## Daily Garmin Sync
+
+Create a personal Garmin API key in Garmin Connect, then set it in the environment
+and run the daily sync pipeline manually:
+
+```sh
+export TRAININGOS_GARMIN_API_KEY=your-personal-api-key
 PYTHONPATH=src python3 -m trainingos.ingestion.daily_sync
 ```
+
+On macOS, the sync client can read the key from Keychain Access when the generic
+password item is named `trainingos-garmin-api-key`. This avoids putting the key
+in a launchd property list. Garmin personal API keys expire according to the
+period chosen when the key is created; replace the stored key when it expires.
 
 The pipeline runs migrations, syncs new activities from Garmin Connect,
 and regenerates derived metrics and retrieval documents. Exit code 0 on success, 1 on failure.
@@ -110,10 +144,6 @@ Create `~/Library/LaunchAgents/com.trainingos.daily-sync.plist`:
   <dict>
     <key>PYTHONPATH</key>
     <string>/path/to/trainingOS/src</string>
-    <key>TRAININGOS_GARMIN_EMAIL</key>
-    <string>you@example.com</string>
-    <key>TRAININGOS_GARMIN_PASSWORD</key>
-    <string>yourpassword</string>
   </dict>
   <key>StartCalendarInterval</key>
   <dict>
@@ -140,5 +170,5 @@ launchctl load ~/Library/LaunchAgents/com.trainingos.daily-sync.plist
 
 ```sh
 # Run at 06:00 daily — edit with: crontab -e
-0 6 * * * TRAININGOS_GARMIN_EMAIL=you@example.com TRAININGOS_GARMIN_PASSWORD=yourpassword PYTHONPATH=/path/to/trainingOS/src /usr/bin/python3 -m trainingos.ingestion.daily_sync >> /tmp/trainingos-daily-sync.log 2>&1
+0 6 * * * TRAININGOS_GARMIN_API_KEY=your-personal-api-key PYTHONPATH=/path/to/trainingOS/src /usr/bin/python3 -m trainingos.ingestion.daily_sync >> /tmp/trainingos-daily-sync.log 2>&1
 ```

@@ -19,6 +19,7 @@ from trainingos.domain import ContextNote, Provenance, ProvenanceKind, RecordMet
 from trainingos.normalization import NormalizationStore
 from trainingos.notes import NOTE_KIND_TYPES, NOTE_TYPE_KINDS, NOTE_TYPES, _parse_iso_date
 from trainingos.presentation import CoachAnswer, CoachService, DEFAULT_EVIDENCE_LIMIT
+from trainingos.presentation.dashboard import dashboard_payload
 from trainingos.providers import ChatProvider, AnthropicChatProvider, AnthropicHealth, check_anthropic_health
 from trainingos.storage import connect_database
 
@@ -30,7 +31,7 @@ def create_server(
     host: str,
     port: int,
     database_path: Path,
-    provider: ChatProvider,
+    provider: ChatProvider | None,
     provider_health: Callable[[], AnthropicHealth] | None = None,
     token: str | None = None,
 ) -> HTTPServer:
@@ -53,6 +54,27 @@ def create_server(
                     self._send_json(HTTPStatus.OK, _health_payload(database_path, provider_health))
                 except Exception:
                     self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"status": "error"})
+                return
+            if parsed.path == "/api/dashboard":
+                query = parse_qs(parsed.query)
+                raw_weeks = query.get("weeks", ["12"])[0]
+                try:
+                    weeks = int(raw_weeks)
+                    connection = connect_database(database_path)
+                    try:
+                        payload = dashboard_payload(connection, weeks=weeks)
+                    finally:
+                        connection.close()
+                except (ValueError, TypeError) as error:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+                    return
+                except Exception:
+                    self._send_json(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        {"error": "dashboard data unavailable"},
+                    )
+                    return
+                self._send_json(HTTPStatus.OK, payload)
                 return
             if parsed.path == "/api/notes":
                 query = parse_qs(parsed.query)
@@ -95,16 +117,20 @@ def create_server(
                 ]
                 self._send_json(HTTPStatus.OK, notes)  # type: ignore[arg-type]
                 return
+            if parsed.path == "/coach":
+                self.send_response(HTTPStatus.FOUND)
+                self.send_header("Location", "/#coach")
+                self.end_headers()
+                return
             if parsed.path not in {"/", "/index.html"}:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
                 return
             embedded = parse_qs(parsed.query).get("embed") == ["1"]
-            body = _chat_page(embedded=embedded).encode("utf-8")
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._send_html(
+                _chat_page(embedded=True)
+                if embedded
+                else (Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8"))
+            )
 
         def do_POST(self) -> None:
             if self.path == "/api/notes":
@@ -185,6 +211,12 @@ def create_server(
             except ValueError as error:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
                 return
+            if provider is None:
+                self._send_json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {"error": "coach unavailable; configure ANTHROPIC_API_KEY"},
+                )
+                return
             try:
                 with connect_database(database_path) as connection:
                     service = CoachService(
@@ -259,6 +291,14 @@ def create_server(
             self.end_headers()
             self.wfile.write(body)
 
+        def _send_html(self, content: str) -> None:
+            body = content.encode("utf-8")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
     return HTTPServer((host, port), TrainingOSCoachHandler)
 
 
@@ -281,26 +321,32 @@ def main() -> None:
     parser.add_argument("--database", type=Path, help="SQLite database path")
     args = parser.parse_args()
 
-    config = AppConfig.from_env()
+    config = AppConfig.from_env(require_anthropic=False)
     host = args.host or config.coach_host
     port = args.port or config.coach_port
     database_path = args.database or config.database_path
-    if not config.anthropic_api_key:
-        raise ValueError("ANTHROPIC_API_KEY environment variable is required")
-    provider = AnthropicChatProvider(
-        api_key=config.anthropic_api_key,
-        model=config.anthropic_chat_model or "claude-opus-4-1",
-        timeout_seconds=config.ai_timeout_seconds,
+    provider = (
+        AnthropicChatProvider(
+            api_key=config.anthropic_api_key,
+            model=config.anthropic_chat_model or "claude-opus-4-1",
+            timeout_seconds=config.ai_timeout_seconds,
+        )
+        if config.anthropic_api_key
+        else None
     )
     server = create_server(
         host=host,
         port=port,
         database_path=database_path,
         provider=provider,
-        provider_health=lambda: check_anthropic_health(
-            api_key=config.anthropic_api_key,
-            chat_model=config.anthropic_chat_model or "claude-opus-4-1",
-            timeout_seconds=min(config.ai_timeout_seconds, 5.0),
+        provider_health=(
+            lambda: check_anthropic_health(
+                api_key=config.anthropic_api_key,
+                chat_model=config.anthropic_chat_model or "claude-opus-4-1",
+                timeout_seconds=min(config.ai_timeout_seconds, 5.0),
+            )
+            if config.anthropic_api_key
+            else None
         ),
         token=config.coach_token,
     )
