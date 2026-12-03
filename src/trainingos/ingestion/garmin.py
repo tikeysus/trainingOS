@@ -103,17 +103,17 @@ class GarminConnectClient:
 			payload = self._get_json(f"{url}?{urlencode(query)}")
 			if not isinstance(payload, list) or not all(isinstance(item, dict) for item in payload):
 				raise SyncError("invalid_activity_response", "Garmin activity response was invalid")
-			self._offset += len(payload)
 			done = len(payload) < limit
 			if not payload:
 				return GarminActivityPage(activities=(), done=True)
 
 			mapped = sorted((self._map(item) for item in payload), key=_activity_order)
 			new_activities = []
+			page_seen_ids: set[str] = set()
 			for activity in mapped:
-				if activity.external_id in self._seen_ids:
+				if activity.external_id in self._seen_ids or activity.external_id in page_seen_ids:
 					continue
-				self._seen_ids.add(activity.external_id)
+				page_seen_ids.add(activity.external_id)
 				if self._initial_cursor is not None and not _cursor_is_after(
 					self._initial_cursor, _activity_cursor(activity)
 				):
@@ -127,6 +127,8 @@ class GarminConnectClient:
 						fit_content=fit_content,
 					)
 				)
+			self._offset += len(payload)
+			self._seen_ids.update(page_seen_ids)
 			if new_activities:
 				return GarminActivityPage(tuple(new_activities), done=done)
 			if done:

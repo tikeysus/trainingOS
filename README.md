@@ -106,13 +106,18 @@ and archive contents before deciding whether to add support for them.
 
 ## Daily Garmin Sync
 
-Set credentials in your environment and run the daily sync pipeline manually:
+Create a personal Garmin API key in Garmin Connect, then set it in the environment
+and run the daily sync pipeline manually:
 
 ```sh
-export TRAININGOS_GARMIN_EMAIL=you@example.com
-export TRAININGOS_GARMIN_PASSWORD=yourpassword
+export TRAININGOS_GARMIN_API_KEY=your-personal-api-key
 PYTHONPATH=src python3 -m trainingos.ingestion.daily_sync
 ```
+
+On macOS, the sync client can read the key from Keychain Access when the generic
+password item is named `trainingos-garmin-api-key`. This avoids putting the key
+in a launchd property list. Garmin personal API keys expire according to the
+period chosen when the key is created; replace the stored key when it expires.
 
 The pipeline runs migrations, syncs new activities from Garmin Connect,
 and regenerates derived metrics and retrieval documents. Exit code 0 on success, 1 on failure.
@@ -139,10 +144,6 @@ Create `~/Library/LaunchAgents/com.trainingos.daily-sync.plist`:
   <dict>
     <key>PYTHONPATH</key>
     <string>/path/to/trainingOS/src</string>
-    <key>TRAININGOS_GARMIN_EMAIL</key>
-    <string>you@example.com</string>
-    <key>TRAININGOS_GARMIN_PASSWORD</key>
-    <string>yourpassword</string>
   </dict>
   <key>StartCalendarInterval</key>
   <dict>
@@ -169,5 +170,5 @@ launchctl load ~/Library/LaunchAgents/com.trainingos.daily-sync.plist
 
 ```sh
 # Run at 06:00 daily — edit with: crontab -e
-0 6 * * * TRAININGOS_GARMIN_EMAIL=you@example.com TRAININGOS_GARMIN_PASSWORD=yourpassword PYTHONPATH=/path/to/trainingOS/src /usr/bin/python3 -m trainingos.ingestion.daily_sync >> /tmp/trainingos-daily-sync.log 2>&1
+0 6 * * * TRAININGOS_GARMIN_API_KEY=your-personal-api-key PYTHONPATH=/path/to/trainingOS/src /usr/bin/python3 -m trainingos.ingestion.daily_sync >> /tmp/trainingos-daily-sync.log 2>&1
 ```
