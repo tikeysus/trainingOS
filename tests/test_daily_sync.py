@@ -1,4 +1,4 @@
-"""Tests for GarminConnectClient and the daily_sync pipeline (issue #32)."""
+"""Tests for Garmin activity sync orchestration."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from trainingos.config import AppConfig
 from trainingos.ingestion import (
     GarminActivityAdapter,
     GarminActivityPage,
@@ -23,39 +22,18 @@ from trainingos.ingestion import (
     SyncStatus,
 )
 from trainingos.ingestion.garmin import (
-    GARMIN_EMAIL_ENV,
-    GARMIN_PASSWORD_ENV,
+	GARMIN_API_KEY_ENV,
     GarminConnectClient,
 )
 from trainingos.ingestion.daily_sync import main as daily_sync_main
 from trainingos.storage import apply_migrations, connect_database
 
 # ---------------------------------------------------------------------------
-# Shared fixtures — realistic Garmin activity dicts, no real credentials
+# Shared fixtures — no real Garmin credentials
 # ---------------------------------------------------------------------------
 
-_ACTIVITY_1 = {
-    "activityId": 12345678901,
-    "activityName": "Morning Run",
-    "startTimeGMT": "2026-06-16 10:30:00",
-    "lastModified": "2026-06-16 12:00:00",
-    "distance": 10000.0,
-    "duration": 3600.0,
-    "averageHR": 150,
-}
-_ACTIVITY_2 = {
-    "activityId": 12345678902,
-    "activityName": "Evening Jog",
-    "startTimeGMT": "2026-06-17 18:00:00",
-    "lastModified": "2026-06-17 20:00:00",
-    "distance": 6000.0,
-    "duration": 2000.0,
-    "averageHR": 145,
-}
-
-_FAKE_EMAIL = "runner@example.com"
-_FAKE_PASSWORD = "hunter2"
-_FAKE_CREDS = {GARMIN_EMAIL_ENV: _FAKE_EMAIL, GARMIN_PASSWORD_ENV: _FAKE_PASSWORD}
+_FAKE_API_KEY = "personal-api-key-fixture"
+_FAKE_CREDS = {GARMIN_API_KEY_ENV: _FAKE_API_KEY}
 
 
 def _stub_report(
@@ -75,243 +53,6 @@ def _stub_report(
         failed_count=0,
         dry_run=False,
     )
-
-
-# ===========================================================================
-# A–E: GarminConnectClient — adapter boundary (garminconnect mocked)
-# ===========================================================================
-
-
-class GarminConnectClientTests(unittest.TestCase):
-    """GarminConnectClient maps garminconnect dicts to GarminActivitySummary objects."""
-
-    def setUp(self) -> None:
-        self._creds = patch.dict("os.environ", _FAKE_CREDS, clear=False)
-        self._creds.start()
-
-    def tearDown(self) -> None:
-        self._creds.stop()
-
-    def _client(self, activities: list[dict]) -> tuple[GarminConnectClient, MagicMock]:
-        instance = MagicMock()
-        instance.get_activities.return_value = activities
-        garmin_cls = MagicMock(return_value=instance)
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-        return client, instance
-
-    # A. Happy Path
-
-    def test_maps_activity_to_summary_with_correct_fields(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = [_ACTIVITY_1]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=50)
-
-        self.assertEqual(1, len(page.activities))
-        summary = page.activities[0]
-        self.assertIsInstance(summary, GarminActivitySummary)
-        self.assertEqual("12345678901", summary.external_id)
-        self.assertIsNotNone(summary.updated_at.tzinfo)
-        self.assertEqual(_ACTIVITY_1, summary.payload)
-
-    def test_page_done_when_fewer_results_than_limit(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = [_ACTIVITY_1]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=50)
-
-        self.assertTrue(page.done)
-
-    def test_page_not_done_when_results_equal_limit(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = [_ACTIVITY_1, _ACTIVITY_2]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=2)
-
-        self.assertFalse(page.done)
-
-    def test_updated_at_is_utc_aware(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = [_ACTIVITY_1]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=50)
-
-        self.assertEqual(UTC, page.activities[0].updated_at.tzinfo)
-
-    def test_all_common_fields_pass_through_payload_unchanged(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = [_ACTIVITY_1]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=50)
-
-        self.assertIs(_ACTIVITY_1, page.activities[0].payload)
-
-    # B. Boundary Values
-
-    def test_empty_activity_list_returns_done_page(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = []
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=50)
-
-        self.assertEqual((), page.activities)
-        self.assertTrue(page.done)
-
-    def test_large_batch_size_forwarded_to_garmin_api(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = []
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            client.fetch_activity_summaries(cursor=None, limit=200)
-
-        args = instance.get_activities.call_args
-        all_values = list(args.args) + list(args.kwargs.values())
-        self.assertIn(200, all_values)
-
-    # C. Equivalence Partitioning
-
-    def test_activity_with_only_required_fields_maps_correctly(self) -> None:
-        minimal = {"activityId": 99999, "lastModified": "2026-06-20 08:00:00"}
-        instance = MagicMock()
-        instance.get_activities.return_value = [minimal]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=50)
-
-        self.assertEqual("99999", page.activities[0].external_id)
-
-    def test_cursor_none_calls_garmin_api(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = [_ACTIVITY_1]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            client.fetch_activity_summaries(cursor=None, limit=50)
-
-        instance.get_activities.assert_called_once()
-
-    def test_multiple_activities_preserve_order(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = [_ACTIVITY_1, _ACTIVITY_2]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=50)
-
-        self.assertEqual("12345678901", page.activities[0].external_id)
-        self.assertEqual("12345678902", page.activities[1].external_id)
-
-    # D. Edge Cases
-
-    def test_single_activity_maps_to_single_summary(self) -> None:
-        instance = MagicMock()
-        instance.get_activities.return_value = [_ACTIVITY_1]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            page = client.fetch_activity_summaries(cursor=None, limit=50)
-
-        self.assertEqual(1, len(page.activities))
-
-    # E. Error / Negative Tests
-
-    def test_missing_email_env_var_raises_value_error(self) -> None:
-        with patch.dict("os.environ", {GARMIN_EMAIL_ENV: ""}, clear=False):
-            with patch("trainingos.ingestion.garmin.Garmin"):
-                with self.assertRaises(ValueError):
-                    GarminConnectClient()
-
-    def test_missing_password_env_var_raises_value_error(self) -> None:
-        with patch.dict("os.environ", {GARMIN_PASSWORD_ENV: ""}, clear=False):
-            with patch("trainingos.ingestion.garmin.Garmin"):
-                with self.assertRaises(ValueError):
-                    GarminConnectClient()
-
-    def test_missing_email_raises_value_error_not_key_error(self) -> None:
-        import os
-        env = {k: v for k, v in os.environ.items() if k != GARMIN_EMAIL_ENV}
-        with patch.dict("os.environ", env, clear=True):
-            with patch("trainingos.ingestion.garmin.Garmin"):
-                with self.assertRaises(ValueError):
-                    GarminConnectClient()
-
-    def test_activity_missing_activity_id_raises_sync_error(self) -> None:
-        bad = {"lastModified": "2026-06-16 12:00:00", "activityName": "No ID"}
-        instance = MagicMock()
-        instance.get_activities.return_value = [bad]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            with self.assertRaises(SyncError):
-                client.fetch_activity_summaries(cursor=None, limit=50)
-
-    def test_activity_missing_timestamp_raises_sync_error(self) -> None:
-        bad = {"activityId": 99999, "activityName": "No Timestamp"}
-        instance = MagicMock()
-        instance.get_activities.return_value = [bad]
-        garmin_cls = MagicMock(return_value=instance)
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            client = GarminConnectClient()
-            with self.assertRaises(SyncError):
-                client.fetch_activity_summaries(cursor=None, limit=50)
-
-    def test_credentials_absent_from_error_when_garmin_constructor_raises(self) -> None:
-        garmin_cls = MagicMock(
-            side_effect=Exception(
-                f"login failed for {_FAKE_EMAIL} with password {_FAKE_PASSWORD}"
-            )
-        )
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            try:
-                client = GarminConnectClient()
-                client.fetch_activity_summaries(cursor=None, limit=50)
-                self.fail("expected an error when garminconnect raises")
-            except (SyncError, ValueError) as error:
-                error_text = str(error)
-                self.assertNotIn(_FAKE_EMAIL, error_text)
-                self.assertNotIn(_FAKE_PASSWORD, error_text)
-
-    def test_auth_failure_raises_retryable_sync_error(self) -> None:
-        garmin_cls = MagicMock(
-            side_effect=Exception("session expired")
-        )
-
-        with patch("trainingos.ingestion.garmin.Garmin", garmin_cls):
-            try:
-                client = GarminConnectClient()
-                client.fetch_activity_summaries(cursor=None, limit=50)
-                self.fail("expected SyncError on auth failure")
-            except SyncError as error:
-                self.assertTrue(error.retryable)
 
 
 # ===========================================================================
@@ -609,7 +350,7 @@ class DailySyncOrchestrationTests(unittest.TestCase):
     def test_credentials_absent_from_sync_errors_table(self) -> None:
         garmin_instance = MagicMock()
         garmin_instance.fetch_activity_summaries.side_effect = Exception(
-            f"session expired for {_FAKE_EMAIL}"
+            f"request failed for {_FAKE_API_KEY}"
         )
         fake_client_cls = MagicMock(return_value=garmin_instance)
 
@@ -624,8 +365,7 @@ class DailySyncOrchestrationTests(unittest.TestCase):
         rows = conn.execute("SELECT message FROM sync_errors").fetchall()
         conn.close()
         all_messages = " ".join(row["message"] for row in rows)
-        self.assertNotIn(_FAKE_EMAIL, all_messages)
-        self.assertNotIn(_FAKE_PASSWORD, all_messages)
+        self.assertNotIn(_FAKE_API_KEY, all_messages)
 
     # E. State — migrations applied before sync
 

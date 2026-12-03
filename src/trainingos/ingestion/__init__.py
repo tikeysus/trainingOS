@@ -8,12 +8,13 @@ from trainingos.ingestion.fit import (
     ManualFitAdapter,
     ManualFitHandler,
     ParsedFitActivity,
+	extract_fit_content,
+	import_fit_bytes,
     parse_fit_messages,
     read_fit_messages,
 )
 from trainingos.ingestion.garmin import (
-    GARMIN_EMAIL_ENV,
-    GARMIN_PASSWORD_ENV,
+	GARMIN_API_KEY_ENV,
     GARMIN_SOURCE,
     GarminActivityAdapter,
     GarminActivityPage,
@@ -46,8 +47,7 @@ from trainingos.ingestion.weather import (
 
 __all__ = [
     "FIT_PARSER",
-    "GARMIN_EMAIL_ENV",
-    "GARMIN_PASSWORD_ENV",
+	"GARMIN_API_KEY_ENV",
     "GARMIN_SOURCE",
     "MANUAL_FIT_SOURCE",
     "FitImportPayload",
@@ -61,6 +61,8 @@ __all__ = [
     "ManualFitAdapter",
     "ManualFitHandler",
     "ParsedFitActivity",
+	"extract_fit_content",
+	"import_fit_bytes",
     "RawArtifact",
     "RawArtifactStore",
     "RecordHandler",
