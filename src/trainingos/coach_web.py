@@ -20,7 +20,7 @@ from trainingos.normalization import NormalizationStore
 from trainingos.notes import NOTE_KIND_TYPES, NOTE_TYPE_KINDS, NOTE_TYPES, _parse_iso_date
 from trainingos.presentation import CoachAnswer, CoachService, DEFAULT_EVIDENCE_LIMIT
 from trainingos.presentation.dashboard import dashboard_payload
-from trainingos.providers import ChatProvider, AnthropicChatProvider, AnthropicHealth, check_anthropic_health
+from trainingos.providers import ChatProvider, OpenRouterChatProvider, OpenRouterHealth, check_openrouter_health
 from trainingos.storage import connect_database
 
 MAX_REQUEST_BYTES = 65536
@@ -48,7 +48,7 @@ def create_server(
     port: int,
     database_path: Path,
     provider: ChatProvider | None,
-    provider_health: Callable[[], AnthropicHealth] | None = None,
+    provider_health: Callable[[], OpenRouterHealth] | None = None,
     token: str | None = None,
 ) -> HTTPServer:
     class TrainingOSCoachHandler(BaseHTTPRequestHandler):
@@ -377,12 +377,12 @@ def main() -> None:
     port = args.port or config.coach_port
     database_path = args.database or config.database_path
     provider = (
-        AnthropicChatProvider(
-            api_key=config.anthropic_api_key,
-            model=config.anthropic_chat_model or "claude-opus-4-1",
+        OpenRouterChatProvider(
+            api_key=config.openrouter_api_key,
+            model=config.openrouter_chat_model,
             timeout_seconds=config.ai_timeout_seconds,
         )
-        if config.anthropic_api_key
+        if config.openrouter_api_key
         else None
     )
     server = create_server(
@@ -391,14 +391,12 @@ def main() -> None:
         database_path=database_path,
         provider=provider,
         provider_health=(
-            lambda: check_anthropic_health(
-                api_key=config.anthropic_api_key,
-                chat_model=config.anthropic_chat_model or "claude-opus-4-1",
+            lambda: check_openrouter_health(
+                api_key=config.openrouter_api_key,
+                chat_model=config.openrouter_chat_model,
                 timeout_seconds=min(config.ai_timeout_seconds, 5.0),
             )
-            if config.anthropic_api_key
-            else None
-        ),
+        ) if config.openrouter_api_key else None,
         token=config.coach_token,
     )
     try:
@@ -436,7 +434,7 @@ def _optional_token_budget(value: object) -> int | None:
 
 def _health_payload(
     database_path: Path,
-    provider_health: Callable[[], AnthropicHealth] | None,
+    provider_health: Callable[[], OpenRouterHealth] | None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "status": "ok",
@@ -456,7 +454,7 @@ def _health_payload(
     if provider_health is not None:
         health = provider_health()
         payload["provider"] = {
-            "provider": "claude",
+            "provider": "openrouter",
             "chat_model": health.chat_model,
             "available": health.available,
             "error": health.error,

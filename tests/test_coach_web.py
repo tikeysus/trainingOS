@@ -7,9 +7,12 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
+from trainingos import coach_web
 from trainingos.coach_web import create_server
-from trainingos.providers import AnthropicHealth, FakeChatProvider
+from trainingos.providers import FakeChatProvider, OpenRouterHealth
 from trainingos.storage import apply_migrations, connect_database
 
 
@@ -26,10 +29,10 @@ class CoachWebTests(unittest.TestCase):
             port=0,
             database_path=self.database_path,
             provider=self.provider,
-            provider_health=lambda: AnthropicHealth(
-                chat_model="claude-opus-4-1",
+            provider_health=lambda: OpenRouterHealth(
+                chat_model="google/gemini-3.1-flash-lite",
                 available=False,
-                error="Anthropic API is not reachable",
+                error="OpenRouter API is not reachable",
             ),
         )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -81,8 +84,8 @@ class CoachWebTests(unittest.TestCase):
         self.assertEqual("degraded", payload["status"])
         self.assertEqual(1, payload["database"]["retrieval_documents"])
         self.assertFalse(payload["provider"]["available"])
-        self.assertEqual("claude", payload["provider"]["provider"])
-        self.assertIn("Anthropic API is not reachable", payload["provider"]["error"])
+        self.assertEqual("openrouter", payload["provider"]["provider"])
+        self.assertIn("OpenRouter API is not reachable", payload["provider"]["error"])
 
     def test_api_validates_question_and_evidence_limit(self) -> None:
         blank = self._post_json_error("/api/coach", {"question": " "})
@@ -118,14 +121,14 @@ class CoachWebTests(unittest.TestCase):
         self.assertIn("only use local TrainingOS evidence", payload["answer"])
         self.assertEqual([], self.provider.requests)
 
-    def test_api_health_reports_anthropic_provider_block(self) -> None:
+    def test_api_health_reports_openrouter_provider_block(self) -> None:
         server = create_server(
             host="127.0.0.1",
             port=0,
             database_path=self.database_path,
             provider=FakeChatProvider(),
-            provider_health=lambda: AnthropicHealth(
-                chat_model="claude-sonnet-4-6",
+            provider_health=lambda: OpenRouterHealth(
+                chat_model="google/gemini-3.1-flash-lite",
                 available=True,
             ),
         )
@@ -141,11 +144,62 @@ class CoachWebTests(unittest.TestCase):
             server.server_close()
 
         self.assertEqual("ok", payload["status"])
-        self.assertEqual("claude", payload["provider"]["provider"])
+        self.assertEqual("openrouter", payload["provider"]["provider"])
         self.assertTrue(payload["provider"]["available"])
-        self.assertEqual("claude-sonnet-4-6", payload["provider"]["chat_model"])
+        self.assertEqual("google/gemini-3.1-flash-lite", payload["provider"]["chat_model"])
         self.assertNotIn("base_url", payload["provider"])
         self.assertNotIn("available_models", payload["provider"])
+
+    def test_main_selects_openrouter_and_passes_health_check(self) -> None:
+        config = _coach_config(
+            openrouter_api_key="sk-or-test",
+            openrouter_chat_model="vendor/model-test",
+            anthropic_api_key="legacy-key-must-not-be-selected",
+        )
+        with (
+            patch.object(coach_web.AppConfig, "from_env", return_value=config),
+            patch.object(coach_web, "OpenRouterChatProvider") as provider_factory,
+            patch.object(coach_web, "check_openrouter_health") as health_check,
+            patch.object(coach_web, "create_server") as create_server_mock,
+            patch("sys.argv", ["trainingos.coach_web"]),
+        ):
+            server = Mock()
+            create_server_mock.return_value = server
+
+            coach_web.main()
+
+            server_options = create_server_mock.call_args.kwargs
+            self.assertIs(provider_factory.return_value, server_options["provider"])
+            self.assertIsNotNone(server_options["provider_health"])
+            server_options["provider_health"]()
+            health_check.assert_called_once()
+
+        provider_factory.assert_called_once_with(
+            api_key="sk-or-test",
+            model="vendor/model-test",
+            timeout_seconds=30.0,
+        )
+        create_server_mock.assert_called_once()
+
+    def test_main_has_no_provider_without_openrouter_key_even_if_anthropic_is_set(self) -> None:
+        config = _coach_config(
+            openrouter_api_key=None,
+            anthropic_api_key="legacy-key-must-not-be-selected",
+        )
+        with (
+            patch.object(coach_web.AppConfig, "from_env", return_value=config),
+            patch.object(coach_web, "OpenRouterChatProvider") as provider_factory,
+            patch.object(coach_web, "create_server") as create_server_mock,
+            patch("sys.argv", ["trainingos.coach_web"]),
+        ):
+            server = Mock()
+            create_server_mock.return_value = server
+
+            coach_web.main()
+
+        provider_factory.assert_not_called()
+        self.assertIsNone(create_server_mock.call_args.kwargs["provider"])
+        self.assertIsNone(create_server_mock.call_args.kwargs["provider_health"])
 
     def test_api_accepts_token_budget_parameter(self) -> None:
         payload = self._post_json(
@@ -415,6 +469,7 @@ class CoachWebTokenGuardTests(unittest.TestCase):
         payload = json.loads(raised.exception.read().decode("utf-8"))
         self.assertEqual("unauthorized", payload["error"])
 
+
     def test_get_health_without_token_returns_401(self) -> None:
         with self.assertRaises(urllib.error.HTTPError) as raised:
             urllib.request.urlopen(f"{self.base_url}/api/health")
@@ -598,6 +653,24 @@ class CoachWebConfigIntegrationTests(unittest.TestCase):
                 server.server_close()
         finally:
             tmp_dir.cleanup()
+
+
+def _coach_config(
+    *,
+    openrouter_api_key: str | None,
+    openrouter_chat_model: str = "google/gemini-3.1-flash-lite",
+    anthropic_api_key: str | None = None,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        ai_timeout_seconds=30.0,
+        anthropic_api_key=anthropic_api_key,
+        coach_host="127.0.0.1",
+        coach_port=8765,
+        coach_token=None,
+        database_path=Path("/tmp/trainingos-test.sqlite3"),
+        openrouter_api_key=openrouter_api_key,
+        openrouter_chat_model=openrouter_chat_model,
+    )
 
 
 if __name__ == "__main__":

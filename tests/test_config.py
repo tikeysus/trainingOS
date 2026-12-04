@@ -15,6 +15,9 @@ from trainingos.config import (
     DATABASE_PATH_ENV,
     DEFAULT_ANTHROPIC_CHAT_MODEL,
     LOCAL_TIMEZONE_ENV,
+    OPENROUTER_API_KEY_ENV,
+    OPENROUTER_CHAT_MODEL_ENV,
+    DEFAULT_OPENROUTER_CHAT_MODEL,
     RAW_DATA_DIR_ENV,
 )
 
@@ -22,6 +25,48 @@ _API_KEY_ENV = {ANTHROPIC_API_KEY_ENV: "sk-ant-test"}
 
 
 class AppConfigTests(unittest.TestCase):
+    def test_openrouter_provider_can_be_configured(self) -> None:
+        config = AppConfig.from_env(
+            {
+                **_API_KEY_ENV,
+                OPENROUTER_API_KEY_ENV: "sk-or-test",
+                OPENROUTER_CHAT_MODEL_ENV: "vendor/custom-model",
+            }
+        )
+
+        self.assertEqual("sk-or-test", config.openrouter_api_key)
+        self.assertEqual("vendor/custom-model", config.openrouter_chat_model)
+
+    def test_openrouter_provider_uses_configurable_default_model(self) -> None:
+        config = AppConfig.from_env({**_API_KEY_ENV, OPENROUTER_API_KEY_ENV: "sk-or-test"})
+
+        self.assertEqual("google/gemini-3.1-flash-lite", DEFAULT_OPENROUTER_CHAT_MODEL)
+        self.assertEqual(DEFAULT_OPENROUTER_CHAT_MODEL, config.openrouter_chat_model)
+
+    def test_blank_openrouter_api_key_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, OPENROUTER_API_KEY_ENV):
+            AppConfig.from_env(
+                {**_API_KEY_ENV, OPENROUTER_API_KEY_ENV: "  "},
+                require_anthropic=False,
+            )
+
+    def test_blank_openrouter_model_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, OPENROUTER_CHAT_MODEL_ENV):
+            AppConfig.from_env(
+                {
+                    **_API_KEY_ENV,
+                    OPENROUTER_API_KEY_ENV: "sk-or-test",
+                    OPENROUTER_CHAT_MODEL_ENV: "  ",
+                }
+            )
+
+    def test_local_tools_can_load_without_any_ai_key(self) -> None:
+        config = AppConfig.from_env({}, require_anthropic=False)
+
+        self.assertIsNone(config.anthropic_api_key)
+        self.assertIsNone(config.openrouter_api_key)
+        self.assertEqual("UTC", config.local_timezone)
+
     def test_database_path_can_be_configured_from_environment(self) -> None:
         config = AppConfig.from_env(
             {**_API_KEY_ENV, DATABASE_PATH_ENV: "var/training.sqlite3"}

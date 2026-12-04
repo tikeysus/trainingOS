@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ANTHROPIC_API_KEY_ENV = "ANTHROPIC_API_KEY"
 ANTHROPIC_CHAT_MODEL_ENV = "CLAUDE_MODEL"
+OPENROUTER_API_KEY_ENV = "TRAININGOS_OPENROUTER_API_KEY"
+OPENROUTER_CHAT_MODEL_ENV = "TRAININGOS_OPENROUTER_MODEL"
 COACH_ALLOW_EXTERNAL_ENV = "TRAININGOS_COACH_ALLOW_EXTERNAL"
 COACH_HOST_ENV = "TRAININGOS_COACH_HOST"
 COACH_PORT_ENV = "TRAININGOS_COACH_PORT"
@@ -21,6 +23,7 @@ DEFAULT_DATABASE_PATH = Path(".local/share/trainingos/trainingos.sqlite3")
 DEFAULT_RAW_DATA_DIR = Path(".local/share/trainingos/raw")
 DEFAULT_AI_TIMEOUT_SECONDS = 30.0
 DEFAULT_ANTHROPIC_CHAT_MODEL = "claude-opus-4-1"
+DEFAULT_OPENROUTER_CHAT_MODEL = "google/gemini-3.1-flash-lite"
 DEFAULT_COACH_HOST = "127.0.0.1"
 DEFAULT_COACH_PORT = 8765
 PLACEHOLDER_PATH_PREFIXES = (
@@ -37,6 +40,8 @@ class AppConfig:
     ai_timeout_seconds: float = DEFAULT_AI_TIMEOUT_SECONDS
     anthropic_api_key: str | None = None
     anthropic_chat_model: str | None = None
+    openrouter_api_key: str | None = None
+    openrouter_chat_model: str = DEFAULT_OPENROUTER_CHAT_MODEL
     coach_host: str = DEFAULT_COACH_HOST
     coach_port: int = DEFAULT_COACH_PORT
     coach_allow_external: bool = False
@@ -79,6 +84,15 @@ class AppConfig:
             ANTHROPIC_CHAT_MODEL_ENV,
             DEFAULT_ANTHROPIC_CHAT_MODEL,
         )
+        raw_openrouter_key = values.get(OPENROUTER_API_KEY_ENV, "").strip()
+        if OPENROUTER_API_KEY_ENV in values and not raw_openrouter_key:
+            raise ValueError(f"{OPENROUTER_API_KEY_ENV} must not be blank")
+        openrouter_api_key = raw_openrouter_key or None
+        openrouter_chat_model = _configured_text(
+            values,
+            OPENROUTER_CHAT_MODEL_ENV,
+            DEFAULT_OPENROUTER_CHAT_MODEL,
+        )
         ai_timeout_seconds = _configured_timeout(
             values,
             "TRAININGOS_AI_TIMEOUT_SECONDS",
@@ -101,6 +115,8 @@ class AppConfig:
             ai_timeout_seconds=ai_timeout_seconds,
             anthropic_api_key=anthropic_api_key,
             anthropic_chat_model=anthropic_chat_model,
+            openrouter_api_key=openrouter_api_key,
+            openrouter_chat_model=openrouter_chat_model,
             coach_host=coach_host,
             coach_port=coach_port,
             coach_allow_external=coach_allow_external,
