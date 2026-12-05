@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"import path must be a FIT file, ZIP archive, or directory: {path}")
 
     try:
-        config = AppConfig.from_env(require_anthropic=False)
+        config = AppConfig.from_env()
         database_path = (args.database or DEFAULT_PREVIEW_DATABASE).expanduser().resolve()
         raw_data_dir = (args.raw_data_dir or DEFAULT_PREVIEW_RAW_DATA_DIR).expanduser().resolve()
         timezone = args.timezone or (

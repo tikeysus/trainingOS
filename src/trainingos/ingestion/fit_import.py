@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"import path does not exist: {path}")
 
     try:
-        config = AppConfig.from_env(require_anthropic=False)
+        config = AppConfig.from_env()
         connection = connect_database(config.database_path)
     except (DatabaseConnectionError, ValueError) as error:
         parser.exit(2, f"{parser.prog}: error: {error}\n")

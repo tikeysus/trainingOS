@@ -265,7 +265,7 @@ def create_server(
             if provider is None:
                 self._send_json(
                     HTTPStatus.SERVICE_UNAVAILABLE,
-                    {"error": "coach unavailable; configure ANTHROPIC_API_KEY"},
+                    {"error": "coach unavailable; configure TRAININGOS_OPENROUTER_API_KEY"},
                 )
                 return
             try:
@@ -372,7 +372,7 @@ def main() -> None:
     parser.add_argument("--database", type=Path, help="SQLite database path")
     args = parser.parse_args()
 
-    config = AppConfig.from_env(require_anthropic=False)
+    config = AppConfig.from_env()
     host = args.host or config.coach_host
     port = args.port or config.coach_port
     database_path = args.database or config.database_path

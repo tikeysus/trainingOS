@@ -1,7 +1,7 @@
 # Local coach
 
 TrainingOS coach answers are local-first. The coach retrieves compact evidence
-documents from SQLite, then asks Claude via the Anthropic API to synthesize
+documents from SQLite, then asks the configured OpenRouter model to synthesize
 that evidence. It must not call Garmin, Strava, weather services, web search, or
 external data sources for stored facts.
 

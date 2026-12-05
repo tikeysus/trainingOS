@@ -91,7 +91,11 @@ class CoachWebTests(unittest.TestCase):
         blank = self._post_json_error("/api/coach", {"question": " "})
         limit = self._post_json_error(
             "/api/coach",
-            {"question": "weekly distance", "evidence_limit": 0},
+            {
+                "question": "weekly distance",
+                "evidence_limit": 0,
+                "context": {"categories": {"week": []}},
+            },
         )
 
         self.assertIn("question must be a non-blank string", blank["error"])
@@ -154,7 +158,6 @@ class CoachWebTests(unittest.TestCase):
         config = _coach_config(
             openrouter_api_key="sk-or-test",
             openrouter_chat_model="vendor/model-test",
-            anthropic_api_key="legacy-key-must-not-be-selected",
         )
         with (
             patch.object(coach_web.AppConfig, "from_env", return_value=config),
@@ -181,10 +184,9 @@ class CoachWebTests(unittest.TestCase):
         )
         create_server_mock.assert_called_once()
 
-    def test_main_has_no_provider_without_openrouter_key_even_if_anthropic_is_set(self) -> None:
+    def test_main_has_no_provider_without_openrouter_key(self) -> None:
         config = _coach_config(
             openrouter_api_key=None,
-            anthropic_api_key="legacy-key-must-not-be-selected",
         )
         with (
             patch.object(coach_web.AppConfig, "from_env", return_value=config),
@@ -261,15 +263,27 @@ class CoachWebTests(unittest.TestCase):
     def test_api_validates_token_budget_parameter(self) -> None:
         zero_budget = self._post_json_error(
             "/api/coach",
-            {"question": "weekly distance", "token_budget": 0},
+            {
+                "question": "weekly distance",
+                "token_budget": 0,
+                "context": {"categories": {"week": []}},
+            },
         )
         negative_budget = self._post_json_error(
             "/api/coach",
-            {"question": "weekly distance", "token_budget": -10},
+            {
+                "question": "weekly distance",
+                "token_budget": -10,
+                "context": {"categories": {"week": []}},
+            },
         )
         invalid_type = self._post_json_error(
             "/api/coach",
-            {"question": "weekly distance", "token_budget": "not_an_int"},
+            {
+                "question": "weekly distance",
+                "token_budget": "not_an_int",
+                "context": {"categories": {"week": []}},
+            },
         )
 
         self.assertIn("token_budget", zero_budget["error"])
@@ -373,6 +387,19 @@ class CoachWebTests(unittest.TestCase):
         self.assertNotIn("matching local evidence was truncated by evidence budget", payload["caveats"])
 
     def _post_json(self, path: str, payload: dict[str, object]) -> dict[str, object]:
+        payload = {
+            "context": {
+                "categories": {
+                    "activity": ["run"],
+                    "workout": [],
+                    "week": [],
+                    "training_block": [],
+                    "race": [],
+                    "note": [],
+                }
+            },
+            **payload,
+        }
         request = urllib.request.Request(
             f"{self.base_url}{path}",
             data=json.dumps(payload).encode("utf-8"),
@@ -518,12 +545,17 @@ class CoachWebTokenGuardTests(unittest.TestCase):
             body = response.read().decode("utf-8")
 
         self.assertEqual(200, response.status)
-        self.assertIn("TrainingOS Local Coach", body)
+        self.assertIn("TrainingOS · Training block", body)
 
     def test_post_coach_with_correct_token_succeeds(self) -> None:
         request = urllib.request.Request(
             f"{self.base_url}/api/coach",
-            data=json.dumps({"question": "test question"}).encode("utf-8"),
+            data=json.dumps(
+                {
+                    "question": "test question",
+                    "context": {"categories": {"activity": ["run"]}},
+                }
+            ).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",
                 "Authorization": "Bearer test-secret-token",
@@ -573,7 +605,7 @@ class CoachWebConfigIntegrationTests(unittest.TestCase):
         catching the bug where config.coach_token is read but not passed to
         create_server().
         """
-        from trainingos.config import ANTHROPIC_API_KEY_ENV, AppConfig, COACH_TOKEN_ENV
+        from trainingos.config import AppConfig, COACH_TOKEN_ENV
 
         tmp_dir = tempfile.TemporaryDirectory()
         try:
@@ -583,9 +615,7 @@ class CoachWebConfigIntegrationTests(unittest.TestCase):
 
             # Simulate what main() should do: create config with token and pass it to server
             token = "test-integration-token-12345"
-            config = AppConfig.from_env(
-                {ANTHROPIC_API_KEY_ENV: "sk-ant-test", COACH_TOKEN_ENV: token}
-            )
+            config = AppConfig.from_env({COACH_TOKEN_ENV: token})
 
             server = create_server(
                 host="127.0.0.1",
@@ -621,7 +651,7 @@ class CoachWebConfigIntegrationTests(unittest.TestCase):
 
     def test_config_token_none_allows_unauthenticated_access(self) -> None:
         """Verify that when config.coach_token is None, server allows unauthenticated requests."""
-        from trainingos.config import ANTHROPIC_API_KEY_ENV, AppConfig
+        from trainingos.config import AppConfig
 
         tmp_dir = tempfile.TemporaryDirectory()
         try:
@@ -629,7 +659,7 @@ class CoachWebConfigIntegrationTests(unittest.TestCase):
             with connect_database(db_path) as connection:
                 apply_migrations(connection)
 
-            config = AppConfig.from_env({ANTHROPIC_API_KEY_ENV: "sk-ant-test"})  # No token set
+            config = AppConfig.from_env()  # No token set
 
             server = create_server(
                 host="127.0.0.1",
@@ -659,11 +689,9 @@ def _coach_config(
     *,
     openrouter_api_key: str | None,
     openrouter_chat_model: str = "google/gemini-3.1-flash-lite",
-    anthropic_api_key: str | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         ai_timeout_seconds=30.0,
-        anthropic_api_key=anthropic_api_key,
         coach_host="127.0.0.1",
         coach_port=8765,
         coach_token=None,

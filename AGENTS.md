@@ -23,9 +23,9 @@ database.
   archive safety limits and the large-export regression test when changing
   FIT discovery.
 - The dashboard is served by `trainingos.coach_web` on port 8765. It reads
-  local SQLite data only and works without an Anthropic key. Charts support
+  local SQLite data only and works without an AI key. Charts support
   hover inspection, drag panning, wheel zoom, and Shift+wheel horizontal pan.
-- Coach responses use Anthropic and require a configured API key. Keep model
+- Coach responses use OpenRouter and require `TRAININGOS_OPENROUTER_API_KEY`. Keep model
   calls out of numeric analytics and dashboard facts.
 
 See `README.md` for import, refresh, dashboard, and sync commands.

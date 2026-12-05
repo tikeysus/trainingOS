@@ -10,7 +10,7 @@ from pathlib import Path
 
 from trainingos.presentation.dashboard import dashboard_payload
 from trainingos.coach_web import create_server
-from trainingos.providers import AnthropicHealth, FakeChatProvider
+from trainingos.providers import FakeChatProvider, OpenRouterHealth
 from trainingos.storage import apply_migrations, connect_database
 
 
@@ -155,8 +155,8 @@ class DashboardWebTests(unittest.TestCase):
         self.server = create_server(
             host="127.0.0.1", port=0, database_path=self.database_path,
             provider=FakeChatProvider("Local coach answer."),
-            provider_health=lambda: AnthropicHealth(
-                chat_model="claude-opus-4-1", available=False, error="offline"
+            provider_health=lambda: OpenRouterHealth(
+                chat_model="google/gemini-3.1-flash-lite", available=False, error="offline"
             ),
         )
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -193,12 +193,12 @@ class DashboardWebTests(unittest.TestCase):
             urllib.request.urlopen(self.base_url + "/api/dashboard?weeks=0")
         self.assertEqual(400, raised.exception.code)
 
-    def test_legacy_coach_page_is_available_at_coach_route(self) -> None:
+    def test_coach_route_redirects_to_dashboard(self) -> None:
         with urllib.request.urlopen(self.base_url + "/coach") as response:
             body = response.read().decode()
         self.assertEqual(200, response.status)
-        self.assertIn("TrainingOS Local Coach", body)
-        self.assertIn("/api/coach", body)
+        self.assertTrue(response.geturl().endswith("/#coach"))
+        self.assertIn("Your work, in context.", body)
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@ dry-run, and local scheduling behavior.
 ## Coach boundary
 
 The coach retrieves compact local evidence documents from SQLite before calling
-Claude via the Anthropic API. All coach queries use Claude for synthesis. Online
+the configured OpenRouter model. All coach queries use OpenRouter for synthesis. Online
 research and external data sources are not part of the current design; additional
 evidence sources must be added as explicit data-ingestion boundaries before they
 can be cited by coach answers.

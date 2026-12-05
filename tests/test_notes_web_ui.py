@@ -11,7 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from trainingos.coach_web import create_server
-from trainingos.providers import AnthropicHealth, FakeChatProvider
+from trainingos.providers import FakeChatProvider, OpenRouterHealth
 from trainingos.storage import apply_migrations, connect_database
 
 
@@ -54,8 +54,8 @@ class NotesWebUiTests(unittest.TestCase):
             port=0,
             database_path=self.database_path,
             provider=FakeChatProvider("Test answer."),
-            provider_health=lambda: AnthropicHealth(
-                chat_model="claude-opus-4-1",
+            provider_health=lambda: OpenRouterHealth(
+                chat_model="google/gemini-3.1-flash-lite",
                 available=False,
                 error="not available in tests",
             ),
