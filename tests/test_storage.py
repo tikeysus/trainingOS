@@ -56,7 +56,7 @@ class StorageTests(unittest.TestCase):
         applied = apply_migrations(self.connection)
 
         self.assertEqual(
-            [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12],
+            list(range(1, len(discover_migrations()) + 1)),
             [migration.version for migration in applied],
         )
         tables = {
@@ -101,7 +101,7 @@ class StorageTests(unittest.TestCase):
 
         self.assertEqual(first, second)
         self.assertEqual(
-            11,
+            len(discover_migrations()),
             self.connection.execute(
                 "SELECT COUNT(*) FROM schema_migrations"
             ).fetchone()[0],
