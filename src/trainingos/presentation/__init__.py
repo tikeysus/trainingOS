@@ -24,7 +24,7 @@ from trainingos.retrieval import (
 )
 
 DEFAULT_EVIDENCE_LIMIT = 20
-_ANTHROPIC_CLOUD_CAVEAT = "training data was sent to Anthropic cloud for this answer"
+_OPENROUTER_CLOUD_CAVEAT = "training data was sent to OpenRouter cloud for this answer"
 _CONTEXT_SUBTYPES = {
     "activity": {"run", "walk", "ride", "strength", "swim", "flexibility", "other"},
     "workout": {"strength", "flexibility"},
@@ -209,8 +209,8 @@ class CoachService:
                 ),
             )
         caveats = _answer_caveats(question, selection)
-        if response.metadata.provider == "anthropic":
-            caveats = (*caveats, _ANTHROPIC_CLOUD_CAVEAT)
+        if response.metadata.provider == "openrouter":
+            caveats = (*caveats, _OPENROUTER_CLOUD_CAVEAT)
         return CoachAnswer(
             answer=response.message.content,
             evidence=_evidence_references(selection.results),
@@ -441,26 +441,26 @@ def _answer_caveats(
 def _provider_recovery_guidance(error: ProviderError) -> str:
     if error.category is ProviderErrorCategory.AUTHENTICATION:
         return (
-            "Claude API authentication failed. Check that ANTHROPIC_API_KEY is set "
-            "to a valid API key and retry."
+            "OpenRouter authentication failed. Check that "
+            "TRAININGOS_OPENROUTER_API_KEY is set to a valid API key and retry."
         )
     if error.category is ProviderErrorCategory.PROVIDER_UNAVAILABLE:
         return (
-            "Claude API is not reachable. Check your internet connection and "
+            "OpenRouter is not reachable. Check your internet connection and "
             "API key, then retry."
         )
     if error.category is ProviderErrorCategory.RATE_LIMIT:
         return (
-            "Claude API rate limit reached. Your token quota will reset soon. "
-            "Try again in a moment."
+            "OpenRouter rate limit reached. Check your account limits or try again "
+            "in a moment."
         )
     if error.category is ProviderErrorCategory.TIMEOUT:
         return (
-            "Claude API request timed out. Try a higher TRAININGOS_AI_TIMEOUT_SECONDS "
+            "OpenRouter request timed out. Try a higher TRAININGOS_AI_TIMEOUT_SECONDS "
             "value or a smaller evidence_limit."
         )
     return (
-        f"Claude API failed with a {error.category.value} error. Check your "
+        f"OpenRouter failed with a {error.category.value} error. Check your "
         "internet connection and API key, then retry."
     )
 

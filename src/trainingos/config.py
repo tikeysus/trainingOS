@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-ANTHROPIC_API_KEY_ENV = "ANTHROPIC_API_KEY"
-ANTHROPIC_CHAT_MODEL_ENV = "CLAUDE_MODEL"
+OPENROUTER_API_KEY_ENV = "TRAININGOS_OPENROUTER_API_KEY"
+OPENROUTER_CHAT_MODEL_ENV = "TRAININGOS_OPENROUTER_MODEL"
 COACH_ALLOW_EXTERNAL_ENV = "TRAININGOS_COACH_ALLOW_EXTERNAL"
 COACH_HOST_ENV = "TRAININGOS_COACH_HOST"
 COACH_PORT_ENV = "TRAININGOS_COACH_PORT"
@@ -20,7 +20,7 @@ RAW_DATA_DIR_ENV = "TRAININGOS_RAW_DATA_DIR"
 DEFAULT_DATABASE_PATH = Path(".local/share/trainingos/trainingos.sqlite3")
 DEFAULT_RAW_DATA_DIR = Path(".local/share/trainingos/raw")
 DEFAULT_AI_TIMEOUT_SECONDS = 30.0
-DEFAULT_ANTHROPIC_CHAT_MODEL = "claude-opus-4-1"
+DEFAULT_OPENROUTER_CHAT_MODEL = "google/gemini-3.1-flash-lite"
 DEFAULT_COACH_HOST = "127.0.0.1"
 DEFAULT_COACH_PORT = 8765
 PLACEHOLDER_PATH_PREFIXES = (
@@ -35,20 +35,15 @@ class AppConfig:
     raw_data_dir: Path
     local_timezone: str
     ai_timeout_seconds: float = DEFAULT_AI_TIMEOUT_SECONDS
-    anthropic_api_key: str | None = None
-    anthropic_chat_model: str | None = None
+    openrouter_api_key: str | None = None
+    openrouter_chat_model: str = DEFAULT_OPENROUTER_CHAT_MODEL
     coach_host: str = DEFAULT_COACH_HOST
     coach_port: int = DEFAULT_COACH_PORT
     coach_allow_external: bool = False
     coach_token: str | None = None
 
     @classmethod
-    def from_env(
-        cls,
-        env: Mapping[str, str] | None = None,
-        *,
-        require_anthropic: bool = True,
-    ) -> AppConfig:
+    def from_env(cls, env: Mapping[str, str] | None = None) -> AppConfig:
         values = environ if env is None else env
         configured_path = values.get(DATABASE_PATH_ENV)
         if configured_path:
@@ -68,16 +63,14 @@ class AppConfig:
         )
         local_timezone = values.get(LOCAL_TIMEZONE_ENV, "UTC")
         _validate_timezone(local_timezone)
-        raw_key = values.get(ANTHROPIC_API_KEY_ENV, "").strip()
-        if require_anthropic and not raw_key:
-            raise ValueError(
-                f"{ANTHROPIC_API_KEY_ENV} is required"
-            )
-        anthropic_api_key = raw_key or None
-        anthropic_chat_model = _configured_text(
+        raw_openrouter_key = values.get(OPENROUTER_API_KEY_ENV, "").strip()
+        if OPENROUTER_API_KEY_ENV in values and not raw_openrouter_key:
+            raise ValueError(f"{OPENROUTER_API_KEY_ENV} must not be blank")
+        openrouter_api_key = raw_openrouter_key or None
+        openrouter_chat_model = _configured_text(
             values,
-            ANTHROPIC_CHAT_MODEL_ENV,
-            DEFAULT_ANTHROPIC_CHAT_MODEL,
+            OPENROUTER_CHAT_MODEL_ENV,
+            DEFAULT_OPENROUTER_CHAT_MODEL,
         )
         ai_timeout_seconds = _configured_timeout(
             values,
@@ -99,8 +92,8 @@ class AppConfig:
             raw_data_dir=raw_data_dir.expanduser().absolute(),
             local_timezone=local_timezone,
             ai_timeout_seconds=ai_timeout_seconds,
-            anthropic_api_key=anthropic_api_key,
-            anthropic_chat_model=anthropic_chat_model,
+            openrouter_api_key=openrouter_api_key,
+            openrouter_chat_model=openrouter_chat_model,
             coach_host=coach_host,
             coach_port=coach_port,
             coach_allow_external=coach_allow_external,

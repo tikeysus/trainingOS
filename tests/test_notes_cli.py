@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from trainingos.config import DATABASE_PATH_ENV
+from trainingos.notes import _parse_iso_date
 from trainingos.storage import apply_migrations, connect_database
 
 
@@ -363,6 +364,17 @@ class NotesCliListTests(unittest.TestCase):
 
         self.assertEqual(0, result.returncode)
         self.assertNotIn("Missed note", result.stdout)
+
+    def test_since_date_requires_zero_padded_iso_format(self) -> None:
+        for value in ("2025-1-15", "2025-01-5", "25-01-15", "2025/01/15"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
+                _parse_iso_date(value)
+
+    def test_since_date_accepts_valid_zero_padded_date(self) -> None:
+        self.assertEqual(
+            datetime(2025, 1, 15, tzinfo=UTC),
+            _parse_iso_date("2025-01-15"),
+        )
 
     # D. Edge Cases
 

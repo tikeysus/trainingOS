@@ -478,7 +478,7 @@ class FitIngestionTests(unittest.TestCase):
             exit_code = fit_import.main(["--timezone", "UTC", str(fit_path)])
 
         self.assertEqual(0, exit_code)
-        from_env.assert_called_once_with(require_anthropic=False)
+        from_env.assert_called_once_with()
         connect_database_mock.assert_called_once_with(database_path)
         apply_migrations_mock.assert_called_once_with(connection)
         adapter_class.assert_called_once_with([fit_path])

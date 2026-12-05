@@ -255,7 +255,7 @@ class CoachServiceTests(unittest.TestCase):
         self.assertIn("local provider failure: timeout", answer.caveats)
         self.assertIsNone(answer.provider_metadata)
 
-    def test_provider_unavailable_tells_user_claude_is_unreachable(self) -> None:
+    def test_provider_unavailable_tells_user_openrouter_is_unreachable(self) -> None:
         self._insert_document(
             document_id="doc-workout-1",
             document_type="workout",
@@ -268,12 +268,12 @@ class CoachServiceTests(unittest.TestCase):
         answer = service.answer("Summarize my recent running.")
 
         self.assertIn("found local TrainingOS evidence", answer.answer)
-        self.assertIn("Claude API is not reachable", answer.answer)
+        self.assertIn("OpenRouter is not reachable", answer.answer)
         self.assertIn("Check your internet connection", answer.answer)
         self.assertIn("local provider failure: provider_unavailable", answer.caveats)
         self.assertIsNone(answer.provider_metadata)
 
-    def test_anthropic_provider_injects_cloud_caveat(self) -> None:
+    def test_openrouter_provider_injects_cloud_caveat(self) -> None:
         self._insert_document(
             document_id="doc-week-1",
             document_type="week",
@@ -281,15 +281,15 @@ class CoachServiceTests(unittest.TestCase):
             title="Week 2026-11-02",
             body="Week 2026-11-02 distance: 50 km.",
         )
-        service = CoachService(self.connection, AnthropicFakeChatProvider())
+        service = CoachService(self.connection, OpenRouterFakeChatProvider())
 
         answer = service.answer("How was my weekly distance?")
 
         self.assertIn(
-            "training data was sent to Anthropic cloud for this answer",
+            "training data was sent to OpenRouter cloud for this answer",
             answer.caveats,
         )
-        self.assertEqual("anthropic", answer.provider_metadata.provider)
+        self.assertEqual("openrouter", answer.provider_metadata.provider)
 
     def test_token_budget_overflow_truncates_evidence_and_discloses_counts(self) -> None:
         base = "marathon weekly distance evidence. "
@@ -345,7 +345,7 @@ class CoachServiceTests(unittest.TestCase):
         answer = service.answer("How was my weekly distance?")
 
         self.assertNotIn(
-            "training data was sent to Anthropic cloud for this answer",
+            "training data was sent to OpenRouter cloud for this answer",
             answer.caveats,
         )
 
@@ -456,10 +456,10 @@ def _json_array(values: tuple[str, ...]) -> str:
     return json.dumps(list(values))
 
 
-class AnthropicFakeChatProvider:
-    """Fake that returns metadata with provider='anthropic' for caveat injection tests."""
+class OpenRouterFakeChatProvider:
+    """Fake that returns OpenRouter metadata for cloud-disclosure tests."""
 
-    def __init__(self, response_text: str = "anthropic response") -> None:
+    def __init__(self, response_text: str = "OpenRouter response") -> None:
         self.response_text = response_text
         self.requests: list[ChatRequest] = []
 
@@ -467,7 +467,7 @@ class AnthropicFakeChatProvider:
         self.requests.append(request)
         return ChatResponse(
             message=ChatMessage(role="assistant", content=self.response_text),
-            metadata=ProviderMetadata(provider="anthropic", model="claude-sonnet-4-6", latency_seconds=0.1),
+            metadata=ProviderMetadata(provider="openrouter", model="fake-model", latency_seconds=0.1),
             usage=ProviderUsage(input_tokens=10, output_tokens=5),
             finish_reason="end_turn",
         )
@@ -477,8 +477,8 @@ class TimeoutChatProvider(ChatProvider):
     def complete(self, request: ChatRequest) -> ChatResponse:
         raise ProviderError(
             ProviderErrorCategory.TIMEOUT,
-            "Claude API request timed out",
-            provider="anthropic",
+            "OpenRouter request timed out",
+            provider="openrouter",
             retryable=True,
         )
 
@@ -487,8 +487,8 @@ class UnavailableChatProvider(ChatProvider):
     def complete(self, request: ChatRequest) -> ChatResponse:
         raise ProviderError(
             ProviderErrorCategory.PROVIDER_UNAVAILABLE,
-            "Claude API is unavailable",
-            provider="anthropic",
+            "OpenRouter API is unavailable",
+            provider="openrouter",
             retryable=True,
         )
 

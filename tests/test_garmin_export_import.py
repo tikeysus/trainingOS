@@ -206,7 +206,7 @@ class GarminExportImportCliTests(unittest.TestCase):
         self.assertNotEqual(0, raised.exception.code)
         self.assertFalse(self.preview_db.exists())
 
-    def test_import_does_not_require_anthropic_api_key(self) -> None:
+    def test_import_does_not_require_an_ai_api_key(self) -> None:
         with patch.dict(os.environ, {DATABASE_PATH_ENV: str(self.production_db)}, clear=True), \
              patch("trainingos.ingestion.fit.read_fit_messages", return_value=self._activity_messages()):
             result = main([

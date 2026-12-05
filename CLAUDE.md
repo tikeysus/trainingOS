@@ -13,11 +13,11 @@ TrainingOS is a local-first running intelligence platform: Garmin sync → SQLit
 - Compute expensive derived metrics during sync, not on dashboard requests.
 - Version all metric formulas (`MethodVersion`) for deterministic reproducibility.
 - Define stable internal domain models before shaping code around vendor APIs.
-- Query Claude with retrieved local evidence only; never send raw activity history wholesale.
+- Query OpenRouter with retrieved local evidence only; never send raw activity history wholesale.
 
 **Implementation Boundaries:**
 - Keep ingestion, normalization, analytics, retrieval, provider adapters, and presentation separated.
-- Use Claude API exclusively via Anthropic for all LLM tasks; no alternative providers. 
+- Use OpenRouter for coach LLM requests. Keep local data tools independent of AI credentials.
 - Store evidence behind every summary and projection. 
 - Use explicit units and timezone-aware timestamps; avoid silent conversions.
 - Protect credentials and personal health data; never commit secrets.
@@ -37,7 +37,7 @@ Garmin is the preferred rich-data source. Manual FIT/JSON export-import remains 
 
 ### Provider Abstraction
 - Define provider contracts as Protocols (`ChatProvider`, `EmbeddingProvider`; see `providers/__init__.py` lines 126-133).
-- Implement via `AnthropicChatProvider`; use `FakeChatProvider` for deterministic tests.
+- Implement via `OpenRouterChatProvider`; use `FakeChatProvider` for deterministic tests.
 - Provider layer owns error classification (`ProviderErrorCategory`: authentication, rate limit, timeout, 5xx; lines 344-360).
 - Retry logic is provider-scoped, not caller-facing; retry policy uses linear backoff (1s, 2s, 3s...).
 - Health checks are provider responsibility; coach service queries provider health on demand (line 391).
@@ -84,7 +84,7 @@ Garmin is the preferred rich-data source. Manual FIT/JSON export-import remains 
 3. ✓ Activity + daily-health normalization, weather enrichment
 4. ✓ Derived metrics (weekly, block-level) with versioned formulas
 5. ✓ Dashboard APIs backed by local data only (`coach_web.py` HTTP server)
-6. ✓ Claude-powered retrieval and AI coach with per-query model selection
+6. ✓ OpenRouter-powered evidence retrieval and AI coach
 
 **Known Gaps (deferred):**
 - Intensity scoring (proposed formula in codebase; not yet normalized to Activity model)
@@ -97,10 +97,10 @@ Garmin is the preferred rich-data source. Manual FIT/JSON export-import remains 
 - Write exhaustive test cases BEFORE implementation.
 - Use realistic fixtures (Garmin JSON, FIT samples, daily health snapshots) with personal data removed.
 - Providers: use `FakeChatProvider` (deterministic request history, no external calls).
-- Database: in-memory SQLite with full schema per test via `conftest.py` fixtures.
-- Fixture scoping: function-level isolation; builder patterns for domain objects (e.g., `sample_activity()`, `sample_daily_health()`).
-- Current test coverage: 30 active test files, ~538 test methods (sync idempotency, FIT/JSON parsing, analytics formulas, coach service, migrations well-covered).
-- Test gaps: direct unit tests for `notes.py` internals and `presentation/__init__.py` helpers (question classification, prompt generation, caveat formatting); see `tests/pytest_pending/` for draft bug reproduction tests.
+- Tests use temporary SQLite databases and sanitized Garmin/FIT fixtures.
+- Keep tests isolated and use builder patterns for domain objects (e.g., `sample_activity()`, `sample_daily_health()`).
+- Test sync idempotency, FIT/JSON parsing, analytics formulas, coach behavior, provider mapping, and migrations.
+- Add focused coverage for uncovered `notes.py` internals and `presentation/__init__.py` helpers.
 
 **Database:**
 - 12 ordered migrations in `storage/sql/NNN_*.sql`; applied transactionally via `apply_migrations()`.
@@ -110,5 +110,4 @@ Garmin is the preferred rich-data source. Manual FIT/JSON export-import remains 
 
 ## Known Issues
 
-- `tests/pytest_pending/` holds draft bug-reproduction tests (`test_bugs_before_and_after.py`, `test_critical_bugs.py`); intentionally deferred and not yet triaged. Leave as-is until explicitly picked up.
-- **Embedding provider naming error:** `.agents/PLAN.md` currently references issue #49 embedding implementation. Before implementing #49, pick a real embedding source (Anthropic does not publish an embeddings API; `text-embedding-3-small` is OpenAI's). Update the implementation target in `.agents/PLAN.md` and `CLAUDE.md` before coding.
+- Before implementing embeddings, choose and configure an embedding provider; chat completion providers do not necessarily offer embeddings.

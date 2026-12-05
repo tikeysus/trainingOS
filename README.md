@@ -26,19 +26,18 @@ Set `TRAININGOS_RAW_DATA_DIR` to override retained raw artifacts at
 `~/.local/share/trainingos/raw`, and `TRAININGOS_LOCAL_TIMEZONE` to choose the
 default IANA timezone for manual imports.
 
-Coach queries use Claude API. Set your API key in the environment:
+Coach queries use OpenRouter. Set your API key in the environment:
 
 ```sh
-export ANTHROPIC_API_KEY=sk-ant-...
+export TRAININGOS_OPENROUTER_API_KEY="$(security find-generic-password -a "$USER" -s "trainingos-openrouter-api-key" -w)"
 ```
 
-Optionally select a specific Claude model (defaults to latest):
+The default model is `google/gemini-3.1-flash-lite`. Set
+`TRAININGOS_OPENROUTER_MODEL` to another OpenRouter model ID to change it.
 
-```sh
-export CLAUDE_MODEL=claude-opus-4-1
-```
-
-The coach will also accept per-query model selection via the `/api/coach` endpoint.
+Local data tools work without an AI API key. Only coach answers call OpenRouter.
+Spending plan: an application-side spending cap remains to be added; the dollar
+limit is TBD.
 
 Initialize or update the configured database with:
 
@@ -64,9 +63,9 @@ Check coach database/provider status with:
 curl http://localhost:8765/api/health
 ```
 
-The training-block and recovery dashboard is at `http://localhost:8765`.
-The full coach and notes page is at `http://localhost:8765/coach`. The dashboard
-works without an Anthropic key; coach answers require one.
+The training-block, recovery, coach, and notes dashboard is at
+`http://localhost:8765`. The dashboard and local data tools work without an AI
+API key; coach answers require `TRAININGOS_OPENROUTER_API_KEY`.
 
 Import local FIT files, directories, or Garmin export zips with:
 

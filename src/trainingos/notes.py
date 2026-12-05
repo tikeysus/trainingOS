@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import uuid
 from datetime import UTC, datetime
@@ -67,6 +68,8 @@ def _parse_args() -> argparse.Namespace:
 
 
 def _parse_iso_date(value: str) -> datetime:
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) is None:
+        raise ValueError(f"date must be YYYY-MM-DD, got: {value!r}")
     try:
         return datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC)
     except ValueError:
