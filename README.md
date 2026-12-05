@@ -36,6 +36,8 @@ The default model is `google/gemini-3.1-flash-lite`. Set
 `TRAININGOS_OPENROUTER_MODEL` to another OpenRouter model ID to change it.
 
 Local data tools work without an AI API key. Only coach answers call OpenRouter.
+Spending plan: an application-side spending cap remains to be added; the dollar
+limit is TBD.
 
 Initialize or update the configured database with:
 
